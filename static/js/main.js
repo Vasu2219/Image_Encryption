@@ -5,6 +5,11 @@ document.addEventListener('DOMContentLoaded', () => {
     let uploadedImage = null;
     let encryptedData = null;
     let decryptedImage = null;
+    let isPartialMode = false;
+    let selection = null; // { x, y, width, height } in normalized coordinates (0-1)
+    let isSelecting = false;
+    let selectionCanvas = null;
+    let selectionCtx = null;
 
     // DOM Elements
     const navLinks = document.querySelectorAll('.nav-link');
@@ -30,6 +35,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const decryptDownloadSection = document.getElementById('decrypt-download-section');
     const decryptDownloadBtn = document.getElementById('decrypt-download-btn');
 
+    // Partial encryption elements
+    const fullModeBtn = document.getElementById('full-mode-btn');
+    const partialModeBtn = document.getElementById('partial-mode-btn');
+    const selectionSection = document.getElementById('selection-section');
+    const encryptPartialBtn = document.getElementById('encrypt-partial-btn');
+    const clearSelectionBtn = document.getElementById('clear-selection-btn');
+    const selectionInfo = document.getElementById('selection-info');
+    const selectionCoords = document.getElementById('selection-coords');
+    const fullInstructions = document.getElementById('full-instructions');
+    const partialInstructions = document.getElementById('partial-instructions');
+
 
     // Patient name input
     const patientNameInput = document.getElementById('patient-name');
@@ -43,6 +59,33 @@ document.addEventListener('DOMContentLoaded', () => {
     const webcamCanvas = document.getElementById('webcam-canvas');
     let webcamStream = null;
 
+    // YOLO Detection Elements
+    const yoloDetectBtn = document.getElementById('yolo-detect-btn');
+    const yoloExtractBtn = document.getElementById('yolo-extract-btn');
+
+    // Custom Shape Selection Elements
+    const customShapeBtn = document.getElementById('custom-shape-btn');
+    const shapeSelectionContainer = document.getElementById('shape-selection-container');
+    const shapeCanvas = document.getElementById('shape-canvas');
+    const drawingCanvas = document.getElementById('drawing-canvas');
+    const drawModeBtn = document.getElementById('draw-mode-btn');
+    const eraseModeBtn = document.getElementById('erase-mode-btn');
+    const clearCanvasBtn = document.getElementById('clear-canvas-btn');
+    const encryptShapeBtn = document.getElementById('encrypt-shape-btn');
+    const extractShapeBtn = document.getElementById('extract-shape-btn');
+    
+    // Metrics Elements
+    const metricsSection = document.getElementById('metrics-section');
+    const calculateMetricsBtn = document.getElementById('calculate-metrics-btn');
+    const metricsLoading = document.getElementById('metrics-loading');
+    const metricsResults = document.getElementById('metrics-results');
+    const metricsChart = document.getElementById('metrics-chart');
+    const downloadChartBtn = document.getElementById('download-chart-btn');
+    
+    // Custom shape drawing variables
+    let isDrawing = false;
+    let drawMode = 'draw'; // 'draw' or 'erase'
+    let brushSize = 10;
 
     // Debug: Check if elements are found
     console.log('Decryption elements found:', {
@@ -159,6 +202,43 @@ document.addEventListener('DOMContentLoaded', () => {
                 downloadFile(zipArray, filename);
             }
         });
+
+        // Partial encryption mode toggle
+        fullModeBtn.addEventListener('click', () => {
+            switchToFullMode();
+        });
+
+        partialModeBtn.addEventListener('click', () => {
+            switchToPartialMode();
+        });
+
+        // Partial encryption buttons
+        encryptPartialBtn.addEventListener('click', handlePartialEncryption);
+        clearSelectionBtn.addEventListener('click', clearSelection);
+        
+        // YOLO detection button
+        yoloDetectBtn.addEventListener('click', handleYoloEncryption);
+        
+        // YOLO extraction button
+        yoloExtractBtn.addEventListener('click', handleYoloExtraction);
+        
+        // Custom shape selection buttons
+        customShapeBtn.addEventListener('click', showCustomShapeSelection);
+        drawModeBtn.addEventListener('click', () => setDrawMode('draw'));
+        eraseModeBtn.addEventListener('click', () => setDrawMode('erase'));
+        clearCanvasBtn.addEventListener('click', clearDrawingCanvas);
+        encryptShapeBtn.addEventListener('click', handleCustomShapeEncryption);
+        extractShapeBtn.addEventListener('click', handleCustomShapeExtraction);
+        
+        // Metrics button
+        if (calculateMetricsBtn) {
+            calculateMetricsBtn.addEventListener('click', handleMetricsCalculation);
+        }
+        
+        // Download chart button
+        if (downloadChartBtn) {
+            downloadChartBtn.addEventListener('click', downloadMetricsChart);
+        }
     }
 
     function handleImageUpload(file) {
@@ -172,9 +252,221 @@ document.addEventListener('DOMContentLoaded', () => {
             uploadedImage = e.target.result;
             originalImage.src = uploadedImage;
             encryptBtn.disabled = false;
-            showStatus('Image uploaded successfully! Click "Encrypt Image" to proceed.', 'success');
+            yoloDetectBtn.disabled = false;  // Enable YOLO button
+            yoloExtractBtn.disabled = false;  // Enable YOLO extract button
+            customShapeBtn.disabled = false;  // Enable custom shape button
+            
+            // Setup selection canvas for partial mode
+            setupSelectionCanvas(uploadedImage);
+            
+            showStatus('Image uploaded successfully! Choose encryption mode and proceed.', 'success');
         };
         reader.readAsDataURL(file);
+    }
+
+    function switchToFullMode() {
+        isPartialMode = false;
+        fullModeBtn.classList.add('active');
+        partialModeBtn.classList.remove('active');
+        selectionSection.style.display = 'none';
+        fullInstructions.style.display = 'flex';
+        partialInstructions.style.display = 'none';
+        encryptBtn.style.display = 'inline-block';
+    }
+
+    function switchToPartialMode() {
+        isPartialMode = true;
+        partialModeBtn.classList.add('active');
+        fullModeBtn.classList.remove('active');
+        selectionSection.style.display = 'block';
+        fullInstructions.style.display = 'none';
+        partialInstructions.style.display = 'flex';
+        encryptBtn.style.display = 'none';
+        
+        if (uploadedImage) {
+            setupSelectionCanvas(uploadedImage);
+        }
+    }
+
+    function setupSelectionCanvas(imageSrc) {
+        const canvas = document.getElementById('selection-canvas');
+        if (!canvas) return;
+        
+        selectionCanvas = canvas;
+        selectionCtx = canvas.getContext('2d');
+        
+        const img = new Image();
+        img.onload = () => {
+            // Set canvas size to match image aspect ratio
+            const maxWidth = 500;
+            const maxHeight = 400;
+            let width = img.width;
+            let height = img.height;
+            
+            if (width > maxWidth) {
+                height = (height * maxWidth) / width;
+                width = maxWidth;
+            }
+            if (height > maxHeight) {
+                width = (width * maxHeight) / height;
+                height = maxHeight;
+            }
+            
+            canvas.width = width;
+            canvas.height = height;
+            canvas.style.width = width + 'px';
+            canvas.style.height = height + 'px';
+            
+            // Draw image
+            selectionCtx.drawImage(img, 0, 0, width, height);
+            
+            // Setup selection event listeners
+            setupSelectionEvents();
+        };
+        img.src = imageSrc;
+    }
+
+    function setupSelectionEvents() {
+        if (!selectionCanvas) return;
+        
+        let startX, startY, endX, endY;
+        
+        selectionCanvas.addEventListener('mousedown', (e) => {
+            isSelecting = true;
+            const rect = selectionCanvas.getBoundingClientRect();
+            startX = e.clientX - rect.left;
+            startY = e.clientY - rect.top;
+        });
+        
+        selectionCanvas.addEventListener('mousemove', (e) => {
+            if (!isSelecting) return;
+            
+            const rect = selectionCanvas.getBoundingClientRect();
+            endX = e.clientX - rect.left;
+            endY = e.clientY - rect.top;
+            
+            // Redraw image and selection
+            redrawCanvasWithSelection(startX, startY, endX, endY);
+        });
+        
+        selectionCanvas.addEventListener('mouseup', (e) => {
+            if (!isSelecting) return;
+            
+            isSelecting = false;
+            const rect = selectionCanvas.getBoundingClientRect();
+            endX = e.clientX - rect.left;
+            endY = e.clientY - rect.top;
+            
+            // Calculate selection in normalized coordinates
+            const width = Math.abs(endX - startX);
+            const height = Math.abs(endY - startY);
+            const x = Math.min(startX, endX);
+            const y = Math.min(startY, endY);
+            
+            if (width > 5 && height > 5) { // Minimum selection size
+                selection = {
+                    x: x / selectionCanvas.width,
+                    y: y / selectionCanvas.height,
+                    width: width / selectionCanvas.width,
+                    height: height / selectionCanvas.height
+                };
+                
+                encryptPartialBtn.disabled = false;
+                showSelectionInfo(x, y, width, height);
+            }
+            
+            redrawCanvasWithSelection(startX, startY, endX, endY);
+        });
+        
+        // Handle mouse leave to stop selection
+        selectionCanvas.addEventListener('mouseleave', () => {
+            isSelecting = false;
+        });
+    }
+
+    function redrawCanvasWithSelection(startX, startY, endX, endY) {
+        if (!selectionCanvas || !selectionCtx || !uploadedImage) return;
+        
+        const img = new Image();
+        img.onload = () => {
+            // Clear and redraw image
+            selectionCtx.clearRect(0, 0, selectionCanvas.width, selectionCanvas.height);
+            selectionCtx.drawImage(img, 0, 0, selectionCanvas.width, selectionCanvas.height);
+            
+            // Draw selection rectangle
+            if (isSelecting || selection) {
+                const x = isSelecting ? Math.min(startX, endX) : selection.x * selectionCanvas.width;
+                const y = isSelecting ? Math.min(startY, endY) : selection.y * selectionCanvas.height;
+                const width = isSelecting ? Math.abs(endX - startX) : selection.width * selectionCanvas.width;
+                const height = isSelecting ? Math.abs(endY - startY) : selection.height * selectionCanvas.height;
+                
+                selectionCtx.strokeStyle = '#007bff';
+                selectionCtx.lineWidth = 2;
+                selectionCtx.setLineDash([5, 5]);
+                selectionCtx.strokeRect(x, y, width, height);
+                
+                // Fill with semi-transparent overlay
+                selectionCtx.fillStyle = 'rgba(0, 123, 255, 0.1)';
+                selectionCtx.fillRect(x, y, width, height);
+            }
+        };
+        img.src = uploadedImage;
+    }
+
+    function showSelectionInfo(x, y, width, height) {
+        selectionCoords.textContent = `X: ${Math.round(x)}, Y: ${Math.round(y)}, Width: ${Math.round(width)}, Height: ${Math.round(height)}`;
+        selectionInfo.style.display = 'block';
+    }
+
+    function clearSelection() {
+        selection = null;
+        encryptPartialBtn.disabled = true;
+        selectionInfo.style.display = 'none';
+        
+        if (uploadedImage) {
+            setupSelectionCanvas(uploadedImage);
+        }
+    }
+
+    async function handlePartialEncryption() {
+        if (!uploadedImage || !selection) {
+            showStatus('Please upload an image and make a selection first.', 'error');
+            return;
+        }
+        
+        const patientName = patientNameInput.value.trim() || 'encrypted_partial';
+        showLoading(true);
+        
+        try {
+            const response = await fetch('/encrypt_partial', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    image: uploadedImage,
+                    selection_box: selection,
+                    patient_name: patientName
+                })
+            });
+            
+            const result = await response.json();
+            
+            if (result.status === 'success') {
+                encryptedData = result;
+                encryptedImage.src = result.encrypted_image;
+                downloadSection.style.display = 'block';
+                showMetricsSection();
+                showStatus(result.message, 'success');
+            } else {
+                showStatus(result.message, 'error');
+            }
+        } catch (error) {
+            showStatus('Partial encryption failed. Please try again.', 'error');
+            console.error('Partial encryption error:', error);
+        } finally {
+            showLoading(false);
+        }
     }
 
     async function handleEncryption() {
@@ -200,6 +492,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 encryptedData = result;
                 encryptedImage.src = result.encrypted_image;
                 downloadSection.style.display = 'block';
+                showMetricsSection();
                 showStatus(result.message, 'success');
             } else {
                 showStatus(result.message, 'error');
@@ -312,8 +605,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         showLoading(true);
         try {
-            console.log('Sending decryption request...');
-            const response = await fetch('/decrypt', {
+            console.log('Sending universal decryption request...');
+            
+            // Use universal decryption that handles all encryption types
+            let response = await fetch('/decrypt_universal', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -323,9 +618,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 })
             });
 
+            let result = await response.json();
+
             console.log('Response status:', response.status);
-            const result = await response.json();
-            console.log('Decryption result:', result);
+            console.log('Universal decryption result:', result);
 
             if (result.status === 'success') {
                 decryptedImage = result.decrypted_image;
@@ -377,7 +673,8 @@ document.addEventListener('DOMContentLoaded', () => {
         uploadedImage = dataUrl;
         originalImage.src = dataUrl;
         encryptBtn.disabled = false;
-        showStatus('Image captured from webcam! Click "Encrypt Image" to proceed.', 'success');
+        yoloDetectBtn.disabled = false;  // Enable YOLO button
+        showStatus('Image captured from webcam! Click "Encrypt Image" or try "YOLO Smart Detect" to proceed.', 'success');
         // Hide webcam after capture
         if (webcamStream) {
             webcamStream.getTracks().forEach(track => track.stop());
@@ -499,5 +796,481 @@ document.addEventListener('DOMContentLoaded', () => {
     // Initialize particles
     createParticles();
 
+    // Custom Shape Selection Functions
+    function showCustomShapeSelection() {
+        if (!uploadedImage) {
+            showStatus('Please upload an image first.', 'error');
+            return;
+        }
+        
+        shapeSelectionContainer.style.display = 'block';
+        setupCustomShapeCanvas();
+    }
+    
+    function setupCustomShapeCanvas() {
+        const img = new Image();
+        img.onload = function() {
+            // Set canvas size to match image
+            const maxWidth = 600;
+            const scale = Math.min(maxWidth / img.width, maxWidth / img.height);
+            const width = img.width * scale;
+            const height = img.height * scale;
+            
+            shapeCanvas.width = width;
+            shapeCanvas.height = height;
+            drawingCanvas.width = width;
+            drawingCanvas.height = height;
+            
+            // Draw image on shape canvas
+            const ctx = shapeCanvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            
+            // Setup drawing canvas for selection
+            setupDrawingEvents();
+        };
+        img.src = uploadedImage;
+    }
+    
+    function setupDrawingEvents() {
+        const ctx = drawingCanvas.getContext('2d');
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        
+        drawingCanvas.addEventListener('mousedown', startDrawing);
+        drawingCanvas.addEventListener('mousemove', draw);
+        drawingCanvas.addEventListener('mouseup', stopDrawing);
+        drawingCanvas.addEventListener('mouseout', stopDrawing);
+    }
+    
+    function startDrawing(e) {
+        isDrawing = true;
+        const ctx = drawingCanvas.getContext('2d');
+        ctx.beginPath();
+        ctx.moveTo(e.offsetX, e.offsetY);
+    }
+    
+    function draw(e) {
+        if (!isDrawing) return;
+        
+        const ctx = drawingCanvas.getContext('2d');
+        ctx.lineWidth = brushSize;
+        
+        if (drawMode === 'draw') {
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.strokeStyle = 'rgba(255, 0, 0, 0.5)';
+        } else if (drawMode === 'erase') {
+            ctx.globalCompositeOperation = 'destination-out';
+        }
+        
+        ctx.lineTo(e.offsetX, e.offsetY);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(e.offsetX, e.offsetY);
+        
+        // Enable encrypt and extract buttons if there's any selection
+        const imageData = ctx.getImageData(0, 0, drawingCanvas.width, drawingCanvas.height);
+        const hasSelection = imageData.data.some(pixel => pixel > 0);
+        encryptShapeBtn.disabled = !hasSelection;
+        extractShapeBtn.disabled = !hasSelection;
+    }
+    
+    function stopDrawing() {
+        isDrawing = false;
+    }
+    
+    function setDrawMode(mode) {
+        drawMode = mode;
+        drawModeBtn.classList.toggle('active', mode === 'draw');
+        eraseModeBtn.classList.toggle('active', mode === 'erase');
+        
+        if (mode === 'draw') {
+            drawingCanvas.style.cursor = 'crosshair';
+        } else {
+            drawingCanvas.style.cursor = 'grab';
+        }
+    }
+    
+    function clearDrawingCanvas() {
+        const ctx = drawingCanvas.getContext('2d');
+        ctx.clearRect(0, 0, drawingCanvas.width, drawingCanvas.height);
+        encryptShapeBtn.disabled = true;
+        extractShapeBtn.disabled = true;
+    }
+    
+    async function handleCustomShapeEncryption() {
+        if (!uploadedImage) {
+            showStatus('Please upload an image first.', 'error');
+            return;
+        }
+        
+        // Get the selection mask from drawing canvas
+        const ctx = drawingCanvas.getContext('2d');
+        const imageData = ctx.getImageData(0, 0, drawingCanvas.width, drawingCanvas.height);
+        
+        // Convert selection to mask
+        const mask = [];
+        for (let i = 0; i < imageData.data.length; i += 4) {
+            // Check if pixel has any alpha (red selection)
+            mask.push(imageData.data[i + 3] > 0);
+        }
+        
+        if (!mask.some(pixel => pixel)) {
+            showStatus('Please draw a selection first.', 'error');
+            return;
+        }
+        
+        showLoading(true);
+        encryptShapeBtn.disabled = true;
+        extractShapeBtn.disabled = true;
+        
+        try {
+            const patientName = patientNameInput.value.trim() || 'custom_shape_encrypted';
+            
+            // Create payload with mask data
+            const payload = {
+                image: uploadedImage.split(',')[1],
+                patient_name: patientName,
+                custom_mask: mask,
+                canvas_width: drawingCanvas.width,
+                canvas_height: drawingCanvas.height
+            };
+            
+            const response = await fetch('/encrypt_custom_shape', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(payload)
+            });
+            
+            const data = await response.json();
+            
+            if (data.status === 'success') {
+                // Show results
+                encryptedImage.src = data.encrypted_image;
+                encryptedImage.style.display = 'block';
+                
+                // Store for download
+                encryptedData = data;
+                downloadSection.style.display = 'block';
+                showMetricsSection();
+                
+                showStatus('✅ Custom shape encrypted successfully!', 'success');
+            } else {
+                showStatus(data.message, 'error');
+            }
+            
+        } catch (error) {
+            console.error('Custom shape encryption error:', error);
+            showStatus('Custom shape encryption failed. Please try again.', 'error');
+        } finally {
+            showLoading(false);
+            encryptShapeBtn.disabled = false;
+            extractShapeBtn.disabled = false;
+        }
+    }
+
+    async function handleCustomShapeExtraction() {
+        if (!uploadedImage) {
+            showStatus('Please upload an image first.', 'error');
+            return;
+        }
+        
+        // Get mask data from drawing canvas
+        const ctx = drawingCanvas.getContext('2d');
+        const imageData = ctx.getImageData(0, 0, drawingCanvas.width, drawingCanvas.height);
+        const mask = [];
+        
+        for (let i = 0; i < imageData.data.length; i += 4) {
+            mask.push(imageData.data[i + 3] > 0); // Check alpha channel
+        }
+        
+        if (!mask.some(pixel => pixel)) {
+            showStatus('Please draw a selection first.', 'error');
+            return;
+        }
+        
+        showLoading(true);
+        encryptShapeBtn.disabled = true;
+        extractShapeBtn.disabled = true;
+        
+        try {
+            const patientName = patientNameInput.value.trim() || 'custom_shape_extracted';
+            
+            // Create payload with mask data
+            const payload = {
+                image: uploadedImage.split(',')[1],
+                patient_name: patientName,
+                custom_mask: mask,
+                canvas_width: drawingCanvas.width,
+                canvas_height: drawingCanvas.height
+            };
+            
+            const response = await fetch('/extract_custom_shape', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(payload)
+            });
+            
+            const result = await response.json();
+            
+            if (result.status === 'success') {
+                // Show extracted result
+                encryptedImage.src = result.extracted_image;
+                encryptedImage.style.display = 'block';
+                
+                // Store for download
+                encryptedData = result;
+                downloadSection.style.display = 'block';
+                
+                showStatus('✅ Custom shape extracted successfully! Background removed.', 'success');
+                console.log('Extraction details:', result.extracted_region);
+            } else {
+                showStatus(result.message || 'Custom shape extraction failed.', 'error');
+            }
+            
+        } catch (error) {
+            console.error('Custom shape extraction error:', error);
+            showStatus('Custom shape extraction failed. Please try again.', 'error');
+        } finally {
+            showLoading(false);
+            encryptShapeBtn.disabled = false;
+            extractShapeBtn.disabled = false;
+        }
+    }
+
+    // YOLO Detection and Encryption Function
+    async function handleYoloExtraction() {
+        if (!uploadedImage) {
+            showStatus('Please upload an image first.', 'error');
+            return;
+        }
+
+        showLoading(true);
+        yoloExtractBtn.disabled = true;
+
+        try {
+            const patientName = patientNameInput.value.trim() || 'yolo_extracted';
+            
+            const payload = {
+                image: uploadedImage.split(',')[1],
+                patient_name: patientName
+            };
+
+            showStatus('YOLO is extracting objects from your image...', 'info');
+
+            const response = await fetch('/yolo_extract', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(payload)
+            });
+
+            const data = await response.json();
+            
+            if (data.status === 'success') {
+                // Show extracted result
+                encryptedImage.src = data.extracted_image;
+                encryptedImage.style.display = 'block';
+                
+                // Store for download
+                encryptedData = data;
+                downloadSection.style.display = 'block';
+                
+                showStatus(`✅ ${data.message}`, 'success');
+            } else {
+                showStatus(data.message, 'error');
+            }
+        } catch (error) {
+            console.error('YOLO extraction error:', error);
+            showStatus('YOLO extraction failed. Please try again.', 'error');
+        } finally {
+            showLoading(false);
+            yoloExtractBtn.disabled = false;
+        }
+    }
+
+    // YOLO Detection and Encryption Function
+    async function handleYoloEncryption() {
+    if (!uploadedImage) {
+        showStatus('Please upload an image first.', 'error');
+        return;
+    }
+
+    showLoading(true);
+    yoloDetectBtn.disabled = true;
+
+    const patientName = patientNameInput.value.trim() || 'yolo_encrypted';
+    
+    try {
+        showStatus('🧠 YOLO is detecting objects in your image...', 'info');
+
+        const response = await fetch('/yolo_encrypt', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                image: uploadedImage,
+                patient_name: patientName
+            })
+        });
+
+        const data = await response.json();
+        
+        showLoading(false);
+        yoloDetectBtn.disabled = false;
+        
+        if (data.status === 'success') {
+            // Store encrypted data for download
+            encryptedData = data;
+            
+            // Show encrypted result
+            encryptedImage.src = data.encrypted_image;
+            encryptedImage.style.display = 'block';
+            
+            // Show download section
+            downloadSection.style.display = 'block';
+            
+            showStatus(`✅ ${data.message} Region: ${data.detected_region.width}×${data.detected_region.height}px`, 'success');
+        } else {
+            showStatus(data.message, 'error');
+        }
+    } catch (error) {
+        console.error('YOLO encryption error:', error);
+        showLoading(false);
+        yoloDetectBtn.disabled = false;
+        showStatus('YOLO encryption failed. Please try again.', 'error');
+    }
+}
+
+    // Metrics Functions
+    function showMetricsSection() {
+        if (metricsSection) {
+            metricsSection.style.display = 'block';
+        }
+    }
+
+    async function handleMetricsCalculation() {
+        if (!uploadedImage || !encryptedImage.src.includes('data:image')) {
+            showStatus('Please encrypt an image first to calculate metrics.', 'error');
+            return;
+        }
+
+        // Show loading
+        metricsLoading.style.display = 'block';
+        metricsResults.style.display = 'none';
+        calculateMetricsBtn.disabled = true;
+
+        try {
+            const payload = {
+                original_image: uploadedImage.split(',')[1], // Remove data:image/png;base64, prefix
+                encrypted_image: encryptedImage.src.split(',')[1]
+            };
+
+            const response = await fetch('/calculate_metrics', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(payload)
+            });
+
+            const result = await response.json();
+
+            if (result.status === 'success') {
+                displayMetricsResults(result.metrics, result.visualization);
+                showStatus('✅ Metrics calculated successfully!', 'success');
+            } else {
+                showStatus(result.message || 'Failed to calculate metrics.', 'error');
+            }
+
+        } catch (error) {
+            console.error('Metrics calculation error:', error);
+            showStatus('Metrics calculation failed. Please try again.', 'error');
+        } finally {
+            metricsLoading.style.display = 'none';
+            calculateMetricsBtn.disabled = false;
+        }
+    }
+
+    function displayMetricsResults(metrics, visualization) {
+        // Update overall score
+        const overallScore = document.getElementById('overall-score');
+        const scoreBar = document.getElementById('score-bar');
+        if (overallScore && scoreBar) {
+            overallScore.textContent = metrics.overall_score;
+            scoreBar.style.width = `${metrics.overall_score}%`;
+            
+            // Color code the score
+            if (metrics.overall_score >= 80) {
+                scoreBar.style.background = 'var(--success)';
+            } else if (metrics.overall_score >= 60) {
+                scoreBar.style.background = 'var(--warning)';
+            } else {
+                scoreBar.style.background = 'var(--error)';
+            }
+        }
+
+        // Update entropy metrics
+        updateElementText('entropy-original', metrics.entropy.original);
+        updateElementText('entropy-encrypted', metrics.entropy.encrypted);
+        updateElementText('entropy-improvement', `+${metrics.entropy.improvement}`);
+
+        // Update quality metrics
+        updateElementText('psnr-value', `${metrics.quality.psnr} dB`);
+        updateElementText('mse-value', metrics.quality.mse);
+        updateElementText('ssim-value', metrics.quality.ssim);
+        updateElementText('correlation-value', metrics.quality.correlation);
+
+        // Update security metrics
+        updateElementText('npcr-value', `${metrics.security.npcr}%`);
+        updateElementText('uaci-value', `${metrics.security.uaci}%`);
+        updateElementText('uniformity-value', `${metrics.security.histogram_uniformity}%`);
+
+        // Update randomness test
+        updateElementText('randomness-score-value', `${metrics.randomness.randomness_score}%`);
+        updateElementText('max-deviation-value', metrics.randomness.max_deviation);
+        const testResult = metrics.randomness.passes_test ? 'PASS' : 'FAIL';
+        const testElement = document.getElementById('randomness-test-result');
+        if (testElement) {
+            testElement.textContent = testResult;
+            testElement.className = metrics.randomness.passes_test ? 'status-good' : 'status-poor';
+        }
+
+        // Update visualization
+        if (metricsChart && visualization) {
+            metricsChart.src = `data:image/png;base64,${visualization}`;
+            metricsChart.style.display = 'block';
+        }
+
+        // Show results
+        metricsResults.style.display = 'block';
+    }
+
+    function updateElementText(elementId, value) {
+        const element = document.getElementById(elementId);
+        if (element) {
+            element.textContent = value;
+        }
+    }
+
+    function downloadMetricsChart() {
+        if (metricsChart && metricsChart.src) {
+            const link = document.createElement('a');
+            link.download = 'encryption_metrics_analysis.png';
+            link.href = metricsChart.src;
+            link.click();
+        }
+    }
+
+    // Show metrics section when encryption is successful
+    function showMetricsAfterEncryption() {
+        showMetricsSection();
+    }
+
     console.log('ImageCrypt Interface initialized successfully! 🚀');
-});
+});  // End of DOMContentLoaded

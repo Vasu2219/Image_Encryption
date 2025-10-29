@@ -106,6 +106,52 @@
                             <i class="fas fa-lock"></i>
                             Encrypt Image
                         </button>
+                        <!-- YOLO Smart Detection Button -->
+                        <button class="btn btn-success" id="yolo-detect-btn" disabled style="margin-top: 1rem;">
+                            <i class="fas fa-brain"></i>
+                            YOLO Smart Detect & Encrypt
+                        </button>
+                        
+                        <!-- YOLO Object Extract Button -->
+                        <button class="btn btn-warning" id="yolo-extract-btn" disabled style="margin-top: 1rem;">
+                            <i class="fas fa-cut"></i>
+                            YOLO Extract Object Only
+                        </button>
+                        
+                        <!-- Custom Shape Selection Button -->
+                        <button class="btn btn-info" id="custom-shape-btn" disabled style="margin-top: 1rem;">
+                            <i class="fas fa-paint-brush"></i>
+                            Custom Shape Selection
+                        </button>
+                        
+                        <!-- Custom Shape Drawing Area -->
+                        <div id="shape-selection-container" style="display: none; margin-top: 1rem;">
+                            <div style="text-align: center; margin-bottom: 1rem;">
+                                <button class="btn btn-sm btn-primary" id="draw-mode-btn">
+                                    <i class="fas fa-pencil-alt"></i> Draw Mode
+                                </button>
+                                <button class="btn btn-sm btn-warning" id="erase-mode-btn">
+                                    <i class="fas fa-eraser"></i> Erase Mode
+                                </button>
+                                <button class="btn btn-sm btn-secondary" id="clear-canvas-btn">
+                                    <i class="fas fa-trash"></i> Clear All
+                                </button>
+                                <button class="btn btn-sm btn-success" id="encrypt-shape-btn" disabled>
+                                    <i class="fas fa-lock"></i> Encrypt Shape
+                                </button>
+                                <button class="btn btn-sm btn-primary" id="extract-shape-btn" disabled>
+                                    <i class="fas fa-cut"></i> Extract Shape
+                                </button>
+                            </div>
+                            <div style="position: relative; display: inline-block;">
+                                <canvas id="shape-canvas" style="border: 2px solid #007bff; border-radius: 8px; cursor: crosshair;"></canvas>
+                                <canvas id="drawing-canvas" style="position: absolute; top: 0; left: 0; border: 2px solid transparent; border-radius: 8px; pointer-events: auto;"></canvas>
+                            </div>
+                            <div id="shape-info" style="margin-top: 10px; padding: 10px; background: #f8f9fa; border-radius: 8px;">
+                                <strong>Instructions:</strong> Use draw mode to select areas you want to encrypt. Use erase mode to remove selections. Click "Encrypt Shape" when ready.
+                            </div>
+                        </div>
+                        
                         <!-- Webcam Capture Button -->
                         <button class="btn btn-secondary" id="webcam-btn" style="margin-top: 1rem;">
                             <i class="fas fa-camera"></i>
@@ -155,12 +201,128 @@
                                 </div>
                             </div>
                         </div>
+                        
+                        <!-- Metrics Section -->
+                        <div class="metrics-section" id="metrics-section" style="display: none;">
+                            <div class="metrics-header">
+                                <h3><i class="fas fa-chart-bar"></i> Encryption Quality Metrics</h3>
+                                <button class="btn btn-primary" id="calculate-metrics-btn">
+                                    <i class="fas fa-calculator"></i> Calculate Metrics
+                                </button>
+                            </div>
+                            
+                            <div id="metrics-loading" style="display: none; text-align: center; padding: 2rem;">
+                                <div class="spinner-border text-primary" role="status">
+                                    <span class="sr-only">Calculating metrics...</span>
+                                </div>
+                                <p style="margin-top: 1rem;">Analyzing encryption quality...</p>
+                            </div>
+                            
+                            <div id="metrics-results" style="display: none;">
+                                <!-- Overall Score -->
+                                <div class="overall-score-card">
+                                    <h4><i class="fas fa-trophy"></i> Overall Encryption Score</h4>
+                                    <div class="score-display">
+                                        <span id="overall-score">--</span><span class="score-unit">/100</span>
+                                    </div>
+                                    <div class="score-gauge">
+                                        <div id="score-bar" class="score-bar"></div>
+                                    </div>
+                                </div>
+                                
+                                <!-- Metrics Tables -->
+                                <div class="metrics-grid">
+                                    <div class="metric-card">
+                                        <h5><i class="fas fa-info-circle"></i> Information Entropy</h5>
+                                        <table class="metrics-table">
+                                            <tr><td>Original Image:</td><td id="entropy-original">--</td></tr>
+                                            <tr><td>Encrypted Image:</td><td id="entropy-encrypted">--</td></tr>
+                                            <tr><td>Improvement:</td><td id="entropy-improvement">--</td></tr>
+                                        </table>
+                                    </div>
+                                    
+                                    <div class="metric-card">
+                                        <h5><i class="fas fa-eye"></i> Image Quality</h5>
+                                        <table class="metrics-table">
+                                            <tr><td>PSNR (dB):</td><td id="psnr-value">--</td></tr>
+                                            <tr><td>MSE:</td><td id="mse-value">--</td></tr>
+                                            <tr><td>SSIM:</td><td id="ssim-value">--</td></tr>
+                                            <tr><td>Correlation:</td><td id="correlation-value">--</td></tr>
+                                        </table>
+                                    </div>
+                                    
+                                    <div class="metric-card">
+                                        <h5><i class="fas fa-shield-alt"></i> Security Metrics</h5>
+                                        <table class="metrics-table">
+                                            <tr><td>NPCR (%):</td><td id="npcr-value">--</td></tr>
+                                            <tr><td>UACI (%):</td><td id="uaci-value">--</td></tr>
+                                            <tr><td>Uniformity (%):</td><td id="uniformity-value">--</td></tr>
+                                        </table>
+                                    </div>
+                                    
+                                    <div class="metric-card">
+                                        <h5><i class="fas fa-random"></i> Randomness Test</h5>
+                                        <table class="metrics-table">
+                                            <tr><td>Randomness Score:</td><td id="randomness-score-value">--</td></tr>
+                                            <tr><td>Max Deviation:</td><td id="max-deviation-value">--</td></tr>
+                                            <tr><td>Test Result:</td><td id="randomness-test-result">--</td></tr>
+                                        </table>
+                                    </div>
+                                </div>
+                                
+                                <!-- Visualization -->
+                                <div class="visualization-section">
+                                    <h4><i class="fas fa-chart-line"></i> Visual Analysis</h4>
+                                    <div class="chart-container">
+                                        <img id="metrics-chart" src="" alt="Metrics Visualization" style="max-width: 100%; height: auto;">
+                                    </div>
+                                    <button class="btn btn-secondary" id="download-chart-btn">
+                                        <i class="fas fa-download"></i> Download Chart
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Partial Encryption Section -->
+                <div class="encryption-mode-toggle" style="margin-top: 2rem; text-align: center;">
+                    <h3><i class="fas fa-layer-group"></i> Encryption Mode</h3>
+                    <div class="mode-buttons">
+                        <button class="btn mode-btn active" id="full-mode-btn">
+                            <i class="fas fa-image"></i> Full Image
+                        </button>
+                        <button class="btn mode-btn" id="partial-mode-btn">
+                            <i class="fas fa-crop"></i> Select Region
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Selection Canvas (for partial encryption) -->
+                <div id="selection-section" style="display: none; margin-top: 2rem;">
+                    <div class="selection-container">
+                        <h3><i class="fas fa-mouse-pointer"></i> Select Region to Encrypt</h3>
+                        <p>Drag to select the area you want to encrypt. The rest of the image will remain visible.</p>
+                        <div class="canvas-wrapper">
+                            <canvas id="selection-canvas" style="border: 2px dashed #007bff; border-radius: 8px; cursor: crosshair; max-width: 100%; height: auto;"></canvas>
+                            <div id="selection-info" style="margin-top: 10px; padding: 10px; background: #f8f9fa; border-radius: 8px; display: none;">
+                                <strong>Selected Area:</strong> <span id="selection-coords"></span>
+                            </div>
+                        </div>
+                        <button class="btn btn-primary" id="encrypt-partial-btn" disabled style="margin-top: 1rem;">
+                            <i class="fas fa-crop"></i>
+                            Encrypt Selected Region
+                        </button>
+                        <button class="btn btn-secondary" id="clear-selection-btn" style="margin-top: 1rem; margin-left: 0.5rem;">
+                            <i class="fas fa-eraser"></i>
+                            Clear Selection
+                        </button>
                     </div>
                 </div>
 
                 <div class="instructions-section">
                     <h3><i class="fas fa-graduation-cap"></i> How to Use Encryption</h3>
-                    <div class="instructions-grid">
+                    <div class="instructions-grid" id="full-instructions">
                         <div class="instruction-step">
                             <div class="step-number">1</div>
                             <h4>Upload Image</h4>
@@ -180,6 +342,29 @@
                             <div class="step-number">4</div>
                             <h4>Share Securely</h4>
                             <p>Share the ZIP file with intended recipients for decryption</p>
+                        </div>
+                    </div>
+                    
+                    <div class="instructions-grid" id="partial-instructions" style="display: none;">
+                        <div class="instruction-step">
+                            <div class="step-number">1</div>
+                            <h4>Upload Image</h4>
+                            <p>Select any image file from your device</p>
+                        </div>
+                        <div class="instruction-step">
+                            <div class="step-number">2</div>
+                            <h4>Select Region</h4>
+                            <p>Switch to "Select Region" mode and drag to select the area to encrypt</p>
+                        </div>
+                        <div class="instruction-step">
+                            <div class="step-number">3</div>
+                            <h4>Encrypt Selection</h4>
+                            <p>Click "Encrypt Selected Region" to encrypt only the selected area</p>
+                        </div>
+                        <div class="instruction-step">
+                            <div class="step-number">4</div>
+                            <h4>Download</h4>
+                            <p>Download the ZIP file with partially encrypted image</p>
                         </div>
                     </div>
                 </div>
